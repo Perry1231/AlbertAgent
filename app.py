@@ -4,10 +4,14 @@ import gradio as gr
 import requests
 import pandas as pd
 from custom_agent import run_agent
-import spaces
 
-@spaces.GPU
-def dummy_gpu():
+try:
+    import spaces
+
+    @spaces.GPU
+    def dummy_gpu():
+        pass
+except ImportError:
     pass
 
 DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
@@ -40,8 +44,6 @@ def run_and_submit_all(profile: gr.OAuthProfile | None):
         question_text = item.get("question", "")
         file_name = item.get("file_name")
 
-        # Якщо у задачі є прикріплений файл — завантажуємо його локально для агента
-        # Якщо у задачі є прикріплений файл — завантажуємо його локально для агента
         if file_name:
             candidate_urls = [
                 f"{api_url}/files/{task_id}/{file_name}",
@@ -68,6 +70,39 @@ def run_and_submit_all(profile: gr.OAuthProfile | None):
 
             if not downloaded:
                 print(f"File download warning for {task_id} ({file_name}): could not download from any endpoint")
+
+        try:
+            submitted_answer = str(run_agent(question_text)).strip()
+        except Exception as e:
+            submitted_answer = f"AGENT ERROR: {e}"
+
+        answers_payload.append({"task_id": task_id, "submitted_answer": submitted_answer})
+        results_log.append({
+            "Task ID": task_id,
+            "Question": item.get("question", "")[:120] + "...",
+            "Submitted Answer": submitted_answer,
+        })
+
+    submission_data = {
+        "username": username.strip(),
+        "agent_code": agent_code,
+        "answers": answers_payload,
+    }
+
+    try:
+        resp = requests.post(submit_url, json=submission_data, timeout=60)
+        resp.raise_for_status()
+        result_data = resp.json()
+        status_message = (
+            f"Submission Successful!\n"
+            f"User: {result_data.get('username')}\n"
+            f"Overall Score: {result_data.get('score', 'N/A')}% "
+            f"({result_data.get('correct_count', '?')}/{result_data.get('total_attempted', '?')} correct)\n"
+            f"Message: {result_data.get('message', 'No message received.')}"
+        )
+        return status_message, pd.DataFrame(results_log)
+    except Exception as e:
+        return f"Помилка відправки результатів: {e}", pd.DataFrame(results_log)
 
 
 with gr.Blocks() as demo:
