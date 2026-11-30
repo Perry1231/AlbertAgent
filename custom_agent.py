@@ -33,10 +33,11 @@ client = OpenAI(
 )
 
 GROQ_MODELS = [
-    "openai/gpt-oss-120b",
     "qwen/qwen3-32b",
     "meta-llama/llama-4-scout-17b-16e-instruct",
+    "openai/gpt-oss-120b",
 ]
+EXHAUSTED_MODELS: set[str] = set()
 
 # ============================================================
 # CONFIG
@@ -296,8 +297,10 @@ def create_completion(
     working_messages = compact_messages(messages)
     last_error: Exception | None = None
 
+    available_models = [m for m in GROQ_MODELS if m not in EXHAUSTED_MODELS] or list(GROQ_MODELS)
+
     for attempt in range(1, MAX_RETRIES + 1):
-        model_name = GROQ_MODELS[(attempt - 1) % len(GROQ_MODELS)]
+        model_name = available_models[(attempt - 1) % len(available_models)]
         try:
             kwargs: Dict[str, Any] = {
                 "model": model_name,
@@ -315,41 +318,42 @@ def create_completion(
             last_error = err
             error_text = str(err).lower()
 
-            # 1. Rate Limit (429 / TPD / TPM) або недоступна модель (404) — перемикаємося на наступну
+            # Якщо вичерпано добовий ліміт (TPD) або модель не існує (404) — виключаємо її до кінця прогону
             if (
-                "429" in error_text
-                or "rate limit" in error_text
-                or "tokens per day" in error_text
-                or "tokens per minute" in error_text
+                "tokens per day" in error_text
                 or "tpd" in error_text
-                or "tpm" in error_text
                 or "404" in error_text
                 or "does not exist" in error_text
                 or "model_not_found" in error_text
             ):
-                print(f"Switching model from {model_name} (attempt {attempt}/{MAX_RETRIES}): {err}")
+                print(f"Excluding {model_name} for the rest of the run: {err}")
+                EXHAUSTED_MODELS.add(model_name)
+                available_models = [m for m in GROQ_MODELS if m not in EXHAUSTED_MODELS] or list(GROQ_MODELS)
                 if attempt < MAX_RETRIES:
-                    time.sleep(8 if ("429" in error_text or "tpm" in error_text) else 0.5)
                     continue
                 raise
 
-            # 2. Завеликий запит — стискаємо контекст
+            # Хвилинний ліміт (TPM / 429) — перемикаємося на іншу модель із паузою
+            if "429" in error_text or "rate limit" in error_text or "tokens per minute" in error_text or "tpm" in error_text:
+                print(f"TPM/Rate limit on {model_name} (attempt {attempt}/{MAX_RETRIES}). Switching model...")
+                if attempt < MAX_RETRIES:
+                    time.sleep(10)
+                    continue
+                raise
+
             if "request too large" in error_text or "413" in error_text:
-                print(f"Request too large on {model_name}. Compacting context...")
                 if len(working_messages) > 2:
                     working_messages = working_messages[:2] + working_messages[-2:]
                 if attempt < MAX_RETRIES:
                     continue
                 raise
 
-            # 3. Помилка парсингу tool call від моделі (400 parsing failed)
             if (
                 "parsing failed" in error_text
                 or "output_parse_failed" in error_text
                 or "tool_use_failed" in error_text
                 or "tool call validation failed" in error_text
             ):
-                print(f"Tool call validation/parsing failed on {model_name} (attempt {attempt}/{MAX_RETRIES}). Retrying...")
                 if attempt < MAX_RETRIES:
                     working_messages = list(working_messages) + [
                         {
@@ -364,7 +368,6 @@ def create_completion(
 
     if last_error is not None:
         raise last_error
-
 
 def force_final_answer(messages: List[Dict[str, Any]]) -> str:
     print()
