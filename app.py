@@ -41,51 +41,33 @@ def run_and_submit_all(profile: gr.OAuthProfile | None):
         file_name = item.get("file_name")
 
         # Якщо у задачі є прикріплений файл — завантажуємо його локально для агента
+        # Якщо у задачі є прикріплений файл — завантажуємо його локально для агента
         if file_name:
-            try:
-                file_url = f"{api_url}/files/{task_id}"
-                f_resp = requests.get(file_url, timeout=20)
-                f_resp.raise_for_status()
-                tmp_dir = tempfile.mkdtemp()
-                local_path = os.path.join(tmp_dir, file_name)
-                with open(local_path, "wb") as f:
-                    f.write(f_resp.content)
-                question_text = f"{question_text}\n\n[ATTACHED LOCAL FILE PATH: {local_path}]"
-            except Exception as fe:
-                print(f"File download warning for {task_id}: {fe}")
+            candidate_urls = [
+                f"{api_url}/files/{task_id}/{file_name}",
+                f"{api_url}/files/{file_name}",
+                f"https://huggingface.co/datasets/gaia-benchmark/GAIA/resolve/main/2023/validation/{file_name}",
+            ]
+            hf_token = os.getenv("HF_TOKEN")
+            req_headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
 
-        try:
-            submitted_answer = str(run_agent(question_text)).strip()
-        except Exception as e:
-            submitted_answer = f"AGENT ERROR: {e}"
+            downloaded = False
+            for f_url in candidate_urls:
+                try:
+                    f_resp = requests.get(f_url, headers=req_headers, timeout=20)
+                    if f_resp.status_code == 200 and len(f_resp.content) > 0:
+                        tmp_dir = tempfile.mkdtemp()
+                        local_path = os.path.join(tmp_dir, file_name)
+                        with open(local_path, "wb") as f:
+                            f.write(f_resp.content)
+                        question_text = f"{question_text}\n\n[ATTACHED LOCAL FILE PATH: {local_path}]"
+                        downloaded = True
+                        break
+                except Exception:
+                    continue
 
-        answers_payload.append({"task_id": task_id, "submitted_answer": submitted_answer})
-        results_log.append({
-            "Task ID": task_id,
-            "Question": item.get("question", "")[:120] + "...",
-            "Submitted Answer": submitted_answer,
-        })
-
-    submission_data = {
-        "username": username.strip(),
-        "agent_code": agent_code,
-        "answers": answers_payload,
-    }
-
-    try:
-        resp = requests.post(submit_url, json=submission_data, timeout=60)
-        resp.raise_for_status()
-        result_data = resp.json()
-        status_message = (
-            f"Submission Successful!\n"
-            f"User: {result_data.get('username')}\n"
-            f"Overall Score: {result_data.get('score', 'N/A')}% "
-            f"({result_data.get('correct_count', '?')}/{result_data.get('total_attempted', '?')} correct)\n"
-            f"Message: {result_data.get('message', 'No message received.')}"
-        )
-        return status_message, pd.DataFrame(results_log)
-    except Exception as e:
-        return f"Помилка відправки результатів: {e}", pd.DataFrame(results_log)
+            if not downloaded:
+                print(f"File download warning for {task_id} ({file_name}): could not download from any endpoint")
 
 
 with gr.Blocks() as demo:
