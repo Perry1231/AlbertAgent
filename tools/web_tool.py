@@ -6,7 +6,7 @@ import requests
 from bs4 import BeautifulSoup
 
 
-MAX_WEB_TEXT = 2500
+MAX_WEB_TEXT = 8000
 MAX_SEARCH_RESULTS = 5
 
 
