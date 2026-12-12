@@ -1,4 +1,5 @@
 import subprocess
+from tools.audio_tools import transcribe_audio
 
 def transcribe_youtube_via_whisper(url: str) -> str:
     tmp_dir = tempfile.mkdtemp()

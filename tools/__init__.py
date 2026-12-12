@@ -38,6 +38,13 @@ from tools.media_tools import (
     get_youtube_transcript,
 )
 
+from tools.audio_tools import transcribe_audio
+from tools.media_tools import (
+    analyze_image,
+    get_youtube_transcript,
+)
+
+
 ALL_TOOLS = [
     calculate_discount,
     sum_tool,
