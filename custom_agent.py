@@ -43,7 +43,7 @@ EXHAUSTED_MODELS: set[str] = set()
 # CONFIG
 # ============================================================
 
-MAX_STEPS = 5
+MAX_STEPS = 8
 MAX_TOOL_RESULT_CHARS = 1800
 MAX_HISTORY_BLOCKS = 2
 
@@ -81,6 +81,11 @@ Follow these rules strictly:
    - Do NOT round numbers unless explicitly requested.
    - For comma/semicolon-separated lists, put a single space after each comma or semicolon (e.g., `a, b, c`).
    - If the answer is a symbol or character name, write its plain English word name unless asked for the symbol itself.
+11. Remove prefixes such as Final Answer:, Answer:, quotation marks, and trailing periods. 
+    Strictly follow the exact format requested in the prompt (e.g., a number without units, a comma-separated list with spaces, or a full name without abbreviations).
+12. Never repeat the same search query. If Wikipedia search fails, try shorter 2-3 keyword queries.
+13. If an attached file path is provided, ALWAYS inspect/transcribe/execute it on Step 1 before searching.
+14. Never answer 'I don't know' or 'Insufficient data' — always give your best concrete deduced answer in the exact requested format.
 """
 
 

@@ -45,31 +45,35 @@ def run_and_submit_all(profile: gr.OAuthProfile | None):
         file_name = item.get("file_name")
 
         if file_name:
-            candidate_urls = [
-                f"{api_url}/files/{task_id}/{file_name}",
-                f"{api_url}/files/{file_name}",
-                f"https://huggingface.co/datasets/gaia-benchmark/GAIA/resolve/main/2023/validation/{file_name}",
-            ]
-            hf_token = os.getenv("HF_TOKEN")
-            req_headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
+            local_gaia_path = os.path.join("gaia_files", file_name)
+            if os.path.isfile(local_gaia_path):
+                question_text = f"{question_text}\n\n[ATTACHED LOCAL FILE PATH: {local_gaia_path}]"
+            else:
+                candidate_urls = [
+                    f"{api_url}/files/{task_id}/{file_name}",
+                    f"{api_url}/files/{file_name}",
+                    f"https://huggingface.co/datasets/gaia-benchmark/GAIA/resolve/main/2023/validation/{file_name}",
+                ]
+                hf_token = os.getenv("HF_TOKEN")
+                req_headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
 
-            downloaded = False
-            for f_url in candidate_urls:
-                try:
-                    f_resp = requests.get(f_url, headers=req_headers, timeout=20)
-                    if f_resp.status_code == 200 and len(f_resp.content) > 0:
-                        tmp_dir = tempfile.mkdtemp()
-                        local_path = os.path.join(tmp_dir, file_name)
-                        with open(local_path, "wb") as f:
-                            f.write(f_resp.content)
-                        question_text = f"{question_text}\n\n[ATTACHED LOCAL FILE PATH: {local_path}]"
-                        downloaded = True
-                        break
-                except Exception:
-                    continue
+                downloaded = False
+                for f_url in candidate_urls:
+                    try:
+                        f_resp = requests.get(f_url, headers=req_headers, timeout=20)
+                        if f_resp.status_code == 200 and len(f_resp.content) > 0:
+                            tmp_dir = tempfile.mkdtemp()
+                            local_path = os.path.join(tmp_dir, file_name)
+                            with open(local_path, "wb") as f:
+                                f.write(f_resp.content)
+                            question_text = f"{question_text}\n\n[ATTACHED LOCAL FILE PATH: {local_path}]"
+                            downloaded = True
+                            break
+                    except Exception:
+                        continue
 
-            if not downloaded:
-                print(f"File download warning for {task_id} ({file_name}): could not download from any endpoint")
+                if not downloaded:
+                    print(f"File download warning for {task_id} ({file_name}): could not download from any endpoint")
 
         try:
             submitted_answer = str(run_agent(question_text)).strip()

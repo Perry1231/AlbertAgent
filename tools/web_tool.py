@@ -161,6 +161,29 @@ def visit_webpage(url: str) -> str:
         Extracted webpage or PDF text.
     """
     try:
+        # Прямий чистий парсинг сторінок Wikipedia без меню та сміття
+        if "en.wikipedia.org/wiki/" in url:
+            page_title = url.split("/wiki/", 1)[1].split("#", 1)[0]
+            api_resp = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "parse",
+                    "page": requests.utils.unquote(page_title),
+                    "prop": "text",
+                    "format": "json",
+                },
+                headers=HEADERS,
+                timeout=15,
+            )
+            if api_resp.status_code == 200:
+                html_body = api_resp.json().get("parse", {}).get("text", {}).get("*", "")
+                if html_body:
+                    soup = BeautifulSoup(html_body, "html.parser")
+                    for tag in soup(["script", "style", "sup", "span.mw-editsection"]):
+                        tag.decompose()
+                    text = soup.get_text(separator="\n", strip=True)
+                    return text[:MAX_WEB_TEXT]
+                
         response = requests.get(url, headers=HEADERS, timeout=15)
         response.raise_for_status()
 
